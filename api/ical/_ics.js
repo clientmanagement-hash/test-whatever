@@ -42,13 +42,19 @@ function buildCalendar({ property, reservations, domain }) {
 // Parsea un texto .ics externo (Airbnb/Booking/Expedia) → [{ checkIn, checkOut }]
 // Soporta DTSTART/DTEND con VALUE=DATE, VALUE=DATE-TIME y TZID; líneas continuadas.
 
-// Algunos canales publican en su .ics tanto reservas como "bloqueos de inventario".
-// Expedia, por ejemplo, emite una VEVENT de UNA noche por cada noche que tiene
-// cerrada a la venta ("Unavailable on Expedia"): no son reservas reales y, si se
-// importan, ocupan el calendario de la web y bloquean la venta directa.
-// OJO: Booking.com exporta "CLOSED - Not available" incluso para sus reservas
-// reales, así que esos eventos SÍ deben contar como ocupados.
-const esBloqueoDeInventario = (summary) => /^unavailable\b/i.test(String(summary || '').trim());
+// Los canales publican en su .ics dos tipos de evento: reservas ("Reserved") y
+// CIERRES DE INVENTARIO ("Unavailable on Expedia", "CLOSED - Not available" de
+// Booking, "Not available" de Airbnb).
+//
+// DECISIÓN: los cierres también ocupan la noche. El calendario de la web debe
+// reflejar lo que los canales venden Y lo que tienen cerrado, para no ofrecer
+// una noche que Booking/Airbnb/Expedia no tienen disponible (p. ej. Expedia
+// cierra todo mayo-diciembre 2027 y la web debe mostrarlo igual).
+// Si algún día se prefiere que la web venda esas fechas por su cuenta (porque
+// el canal las cierra solo por falta de tarifas y no porque estén ocupadas),
+// basta con poner RESPETAR_CIERRES_DE_CANALES = false.
+const RESPETAR_CIERRES_DE_CANALES = true;
+const esCierreDeCanal = (summary) => /(unavailable|not available|closed)/i.test(String(summary || '').trim());
 
 function parseIcs(text) {
     const unfolded = String(text).replace(/\r\n[ \t]/g, '').replace(/\n[ \t]/g, '');
@@ -77,7 +83,7 @@ function parseIcs(text) {
     }
     push();
     return events
-        .filter((e) => !esBloqueoDeInventario(e.summary))
+        .filter((e) => (RESPETAR_CIERRES_DE_CANALES ? true : !esCierreDeCanal(e.summary)))
         .map((e) => {
             let out = e.checkOut;
             if (!out && e.checkIn) {
