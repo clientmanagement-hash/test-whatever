@@ -9,7 +9,9 @@ module.exports = async function handler(req, res) {
     if (!prop) return res.status(404).json({ error: 'property_not_found' });
 
     const reservations = await loadReservations(pid);
-    const ics = buildCalendar({ property: prop, reservations, domain: req.headers.host });
+    // Las canceladas se excluyen del feed: Booking/Airbnb/Expedia deben ver
+    // esas fechas libres otra vez (mismo criterio que availability()).
+    const ics = buildCalendar({ property: prop, reservations: reservations.filter((r) => !r.cancelledAt), domain: req.headers.host });
 
     res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
     res.setHeader('Content-Disposition', `inline; filename="${pid}.ics"`);

@@ -3,7 +3,7 @@
 //
 // También sirve la disponibilidad pública para el widget con ?public=1
 // (rangos bloqueados + noches huérfanas), para no usar dos funciones serverless.
-const { PROPERTIES, storageMode, loadReservations, loadExternal, availability, orphanNightsFromRanges, loadInquiries, adminPinOk, hostUrl, loadPromos, addPromo, deletePromo, togglePromo, validatePromo, normCode, readBody, updateReservation, consumePromo, markNotify, moveReservation } = require('./_lib');
+const { PROPERTIES, storageMode, loadReservations, loadExternal, availability, orphanNightsFromRanges, loadInquiries, adminPinOk, hostUrl, loadPromos, addPromo, deletePromo, togglePromo, validatePromo, normCode, readBody, updateReservation, consumePromo, markNotify, moveReservation, cancelReservation, restoreReservation } = require('./_lib');
 const { PRICING } = require('../paypal/_pricing');
 
 // Añade a cada reserva el desglose de huéspedes y los totales del panel.
@@ -125,6 +125,32 @@ module.exports = async function handler(req, res) {
             if (r.error) return res.status(400).json({ error: r.error });
             return res.status(200).json({ ok: true, reservation: r.reservation });
         }
+        // Cancela una reserva sin borrarla (conserva el historial y el reembolso)
+        if (accion === 'cancel-reservation') {
+            const r = await cancelReservation(
+                String(body.propertyId || req.query.propertyId || ''),
+                String(body.uid || req.query.uid || ''),
+                {
+                    refundAmount: body.refundAmount,
+                    refundCurrency: body.refundCurrency,
+                    reason: body.reason,
+                    by: 'panel'
+                }
+            );
+            if (r.error) return res.status(400).json({ error: r.error });
+            return res.status(200).json({ ok: true, reservation: r.reservation });
+        }
+
+        // Reactiva una reserva cancelada por error
+        if (accion === 'restore-reservation') {
+            const r = await restoreReservation(
+                String(body.propertyId || req.query.propertyId || ''),
+                String(body.uid || req.query.uid || '')
+            );
+            if (r.error) return res.status(400).json({ error: r.error });
+            return res.status(200).json({ ok: true, reservation: r.reservation });
+        }
+
         // Mueve una reserva a otro loft (cambia de calendario)
         if (accion === 'move-reservation') {
             const r = await moveReservation(
@@ -221,11 +247,15 @@ module.exports = async function handler(req, res) {
     const properties = [];
     for (const p of PROPERTIES) {
         const blocked = await availability(p.id);
+        const todas = (await loadReservations(p.id)).map(conDesglose);
         properties.push({
             id: p.id,
             name: p.name,
             exportUrl: `${hostUrl(req)}/api/ical/property/${p.id}`,
-            reservations: (await loadReservations(p.id)).map(conDesglose),
+            // Activas y canceladas por separado: las canceladas se conservan
+            // como historial pero ya no ocupan fechas.
+            reservations: todas.filter((r) => !r.cancelledAt),
+            cancelled: todas.filter((r) => r.cancelledAt),
             external: await loadExternal(p.id),
             blocked,
             // Noches huérfanas: 1 noche libre entre dos periodos ocupados (reservables 1 noche)

@@ -304,6 +304,31 @@
             </div>
         </div>
     </div>
+    <div class="modal-bg" id="cancel-modal" hidden>
+        <div class="modal">
+            <button type="button" class="modal-x" id="c-close" aria-label="Cerrar">✕</button>
+            <h2>🚫 Cancelar reserva</h2>
+            <p class="muted" id="cancel-sub"></p>
+            <div class="edit-grid">
+                <label>Importe a devolver (USD)
+                    <input type="number" id="c-refund" min="0" step="0.01">
+                </label>
+                <label>Motivo (opcional)
+                    <input type="text" id="c-reason" maxlength="200" placeholder="Ej: cancelación del huésped">
+                </label>
+            </div>
+            <p class="muted" style="font-size:.78rem">
+                La reserva <b>no se borra</b>: pasa a «Reservas canceladas» con el importe devuelto y la fecha.
+                Las fechas se liberan en el calendario y en el feed que leen Booking, Airbnb y Expedia.
+                <br><b>El reembolso del dinero se hace aparte, en PayPal.</b>
+            </p>
+            <div class="modal-actions">
+                <button id="c-save" class="danger">🚫 Cancelar reserva</button>
+                <button id="c-cancel" class="sec">Volver</button>
+                <span class="muted" id="c-msg"></span>
+            </div>
+        </div>
+    </div>
 
 </main>
 
@@ -499,6 +524,68 @@
     // Si abrirEditor fallara antes de terminar, el modal nunca debe quedar bloqueando
     window.addEventListener('error', () => { if (!$('edit-modal').hidden) cerrarEditor(); });
 
+    // ---- Modal: cancelar reserva ----
+    let cancelando = null;   // { pid, uid, importe, moneda }
+    function cerrarCancelacion() {
+        $('cancel-modal').hidden = true;
+        cancelando = null;
+    }
+    function abrirCancelacion(pid, uid) {
+        const p = (window.__props || []).find((x) => x.id === pid);
+        const r = p && (p.reservations || []).find((x) => x.uid === uid);
+        if (!r) { $('global-msg').textContent = 'No se encontró la reserva.'; return; }
+        cancelando = { pid, uid, importe: r.amount, moneda: r.currency || 'USD' };
+        $('cancel-sub').textContent = (r.name || 'Sin nombre') + ' · ' + r.checkIn + ' → ' + r.checkOut + ' · ' + (p.name || pid);
+        $('c-refund').value = r.amount !== null && r.amount !== undefined ? r.amount : 0;
+        $('c-reason').value = '';
+        $('c-msg').textContent = '';
+        $('cancel-modal').hidden = false;
+        $('c-refund').focus();
+    }
+    $('c-cancel').addEventListener('click', cerrarCancelacion);
+    $('c-close').addEventListener('click', cerrarCancelacion);
+    $('cancel-modal').addEventListener('click', (ev) => { if (ev.target === $('cancel-modal')) cerrarCancelacion(); });
+    document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !$('cancel-modal').hidden) cerrarCancelacion(); });
+
+    $('c-save').addEventListener('click', async () => {
+        if (!cancelando) return;
+        const btn = $('c-save');
+        const devolucion = Number($('c-refund').value);
+        if (!Number.isFinite(devolucion) || devolucion < 0) { $('c-msg').textContent = 'Importe inválido'; return; }
+        const confirmado = confirm(
+            '¿Cancelar la reserva?\n\n' +
+            'Huésped: ' + $('cancel-sub').textContent + '\n' +
+            'A devolver: ' + cancelando.moneda + ' ' + devolucion + '\n\n' +
+            'Se conservará en «Reservas canceladas» y las fechas quedarán libres.\n' +
+            'El reembolso en PayPal lo haces tú aparte.'
+        );
+        if (!confirmado) return;
+        btn.disabled = true;
+        $('c-msg').textContent = 'Cancelando…';
+        try {
+            const r = await fetch(API + '/admin?action=cancel-reservation', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Admin-Pin': pin },
+                body: JSON.stringify({
+                    propertyId: cancelando.pid,
+                    uid: cancelando.uid,
+                    refundAmount: devolucion,
+                    refundCurrency: cancelando.moneda,
+                    reason: $('c-reason').value
+                })
+            });
+            const d = await r.json();
+            if (!r.ok) { $('c-msg').textContent = 'Error: ' + (d.error || r.status); return; }
+            $('global-msg').textContent = 'Reserva cancelada ✅ · devolución registrada: ' + cancelando.moneda + ' ' + devolucion + ' · recuerda reembolsar en PayPal';
+            cerrarCancelacion();
+            loadAll();
+        } catch (e) {
+            $('c-msg').textContent = 'Error: ' + e.message;
+        } finally {
+            btn.disabled = false;
+        }
+    });
+
     $('e-save').addEventListener('click', async () => {
         if (!editando) return;
         const msg = $('e-msg');
@@ -664,12 +751,21 @@
                 <table>
                     <thead><tr><th>Entrada</th><th>Salida</th><th>Huésped</th><th>Personas y edades</th><th>Importe y extras</th><th>Origen</th><th>Correos</th><th></th></tr></thead>
                     <tbody>
-                        ${(p.reservations.length ? p.reservations : [{ empty: true }]).map((r) => r.empty
-                            ? '<tr><td colspan="8" class="muted">Sin reservas todavía.</td></tr>'
+                        ${(p.reservations.filter((r) => !r.cancelledAt).length ? p.reservations.filter((r) => !r.cancelledAt) : [{ empty: true }]).map((r) => r.empty
+                            ? '<tr><td colspan="8" class="muted">Sin reservas activas todavía.</td></tr>'
                             : `<tr><td>${esc(r.checkIn)}<br><span class="muted" style="font-size:.72rem">${r.orderId ? 'orden ' + esc(r.orderId) : ''}</span></td><td>${esc(r.checkOut)}</td><td><b>${esc(r.name || '—')}</b>${r.email ? '<br><span class="muted" style="font-size:.75rem">' + esc(r.email) + '</span>' : ''}${r.phone ? '<br><span class="muted" style="font-size:.75rem">' + esc(r.phone) + '</span>' : ''}${r.movedFrom ? '<br><span class="badge warn" title="El correo del huésped se generó cuando la reserva estaba en ' + esc(r.movedFrom) + '">↔ movida desde ' + esc(r.movedFrom === 'loft2' ? 'Loft 2' : 'Loft 1') + (r.movedAt ? ' (' + esc(String(r.movedAt).slice(0, 10)) + ')' : '') + '</span>' : ''}${r.emailDesactualizado ? '<br><span class="badge err" title="La reserva cambió después de enviar el correo: pulsa ✉️ Reenviar para que el huésped reciba los datos correctos">⚠️ reenviar correo</span>' : ''}</td><td>${r.breakdown && r.breakdown.totalPeople !== null ? '<span class="badge ' + (r.incompleta ? 'warn' : 'ok') + '">👥 ' + esc(r.breakdown.payingPeople) + ' paga(n)</span><br><span class="muted" style="font-size:.75rem">' + esc(r.breakdown.adults) + ' adulto(s)' + (r.breakdown.payingChildren > 0 ? ' · ' + esc(r.breakdown.payingChildren) + ' niño(s) 3+' : '') + (r.breakdown.freeChildren > 0 ? ' · ' + esc(r.breakdown.freeChildren) + ' gratis' : '') + (r.breakdown.childAges.length ? '<br>edades: ' + esc(r.breakdown.childAges.join(', ')) : '') + '</span>' : '<span class="badge warn">sin desglose</span>'}${r.estimated ? ' <span class="badge warn" title="Reconstruido a partir del importe cobrado">est.</span>' : ''}</td><td>${r.amount !== null && r.amount !== undefined ? '<span class="badge ok">💵 ' + esc(r.currency || 'USD') + ' ' + esc(r.amount) + '</span>' : '<span class="badge err">sin importe</span>'}${r.breakfast ? '<br><span class="badge ok">🥐 desayuno</span>' : ''}${r.promo ? '<br><span class="badge">🎟️ ' + esc(r.promo) + '</span>' : ''}</td><td>${esc(r.source)}</td><td class="muted" style="font-size:.72rem">${r.notify && r.notify.guestId ? '<br><span style="font-size:.68rem">msg ' + esc(String(r.notify.guestId).slice(0, 12)) + '</span>' : ''}</td><td class="muted" style="font-size:.72rem">${r.notify ? 'huésped: ' + estadoCorreo(r.notify.guest) + '<br>dueño: ' + esc(r.notify.owner || '—') + (r.notify.promo ? '<br>código: ' + esc(r.notify.promo) : '') + (r.notify.desglose ? '<br>desglose: ' + esc(r.notify.desglose) : '') + (r.notify.guestReenviado ? '<br>reenviado ' + esc(String(r.notify.guestReenviado).slice(0, 16).replace('T', ' ')) : '') : '—'}</td>
-                               <td><button class="small" data-edit-res="${esc(p.id)}|${esc(r.uid)}">✏️ Editar</button> <button class="small" data-remail="${esc(p.id)}|${esc(r.uid)}" title="Volver a enviar el correo de confirmación al huésped">✉️ Reenviar</button> <button class="danger small" data-del-res="${esc(p.id)}|${esc(r.uid)}">Borrar</button></td></tr>`).join('')}
+                               <td><button class="small" data-edit-res="${esc(p.id)}|${esc(r.uid)}">✏️ Editar</button> <button class="small" data-remail="${esc(p.id)}|${esc(r.uid)}" title="Volver a enviar el correo de confirmación al huésped">✉️ Reenviar</button> <button class="sec small" data-cancel-res="${esc(p.id)}|${esc(r.uid)}" title="Cancelar conservando el historial y registrando el reembolso">🚫 Cancelar</button> <button class="danger small" data-del-res="${esc(p.id)}|${esc(r.uid)}" title="Eliminar definitivamente (no conserva historial)">Borrar</button></td></tr>`).join('')}
                     </tbody>
                 </table>
+
+                ${p.cancelled && p.cancelled.length ? `
+                <h3 style="font-size:.9rem;color:var(--verde-800);margin-top:22px">Reservas canceladas (${p.cancelled.length}) — conservadas como historial</h3>
+                <table>
+                    <thead><tr><th>Entrada</th><th>Salida</th><th>Huésped</th><th>Importe</th><th>Cancelada</th><th>Devuelto</th><th></th></tr></thead>
+                    <tbody>
+                        ${p.cancelled.map((c) => `<tr><td>${esc(c.checkIn)}</td><td>${esc(c.checkOut)}</td><td><b>${esc(c.name || '—')}</b>${c.email ? '<br><span class="muted" style="font-size:.75rem">' + esc(c.email) + '</span>' : ''}</td><td><span class="badge">${esc(c.currency || 'USD')} ${esc(c.amount)}</span></td><td class="muted" style="font-size:.75rem">${esc(String(c.cancelledAt).slice(0, 16).replace('T', ' '))}</td><td><span class="badge ok">↩ ${esc(c.refundCurrency || 'USD')} ${esc(c.refundAmount)}</span>${c.cancelReason ? '<br><span class="muted" style="font-size:.72rem">' + esc(c.cancelReason) + '</span>' : ''}</td><td><button class="small" data-restore-res="${esc(p.id)}|${esc(c.uid)}" title="Volver a activar la reserva">♻️ Reactivar</button></td></tr>`).join('')}
+                    </tbody>
+                </table>` : ''}
                 <div class="form-row">
                     <input type="date" data-new-in="${esc(p.id)}">
                     <input type="date" data-new-out="${esc(p.id)}">
@@ -745,8 +841,28 @@
         }));
         document.querySelectorAll('[data-del-res]').forEach((b) => b.addEventListener('click', async () => {
             const [pid, uid] = b.dataset.delRes.split('|');
+            if (!confirm('¿ELIMINAR definitivamente esta reserva?\n\nSe perderá el historial (nombre, importe, nº de orden).\nSi solo quieres cancelarla y guardar el registro del reembolso, usa «🚫 Cancelar».')) return;
             try { await api('/reservations', { method: 'DELETE', body: JSON.stringify({ propertyId: pid, uid }) }); loadAll(); }
             catch (e) { $('global-msg').textContent = 'Error: ' + e.message; }
+        }));
+        // ---- Cancelar reserva conservando el historial ----
+        document.querySelectorAll('[data-cancel-res]').forEach((b) => b.addEventListener('click', () => {
+            const [pid, uid] = b.dataset.cancelRes.split('|');
+            abrirCancelacion(pid, uid);
+        }));
+        document.querySelectorAll('[data-restore-res]').forEach((b) => b.addEventListener('click', async () => {
+            const [pid, uid] = b.dataset.restoreRes.split('|');
+            if (!confirm('¿Reactivar esta reserva cancelada? Volverá a ocupar sus fechas.')) return;
+            try {
+                const r = await fetch(API + '/admin?action=restore-reservation', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-Admin-Pin': pin },
+                    body: JSON.stringify({ propertyId: pid, uid })
+                });
+                const d = await r.json();
+                $('global-msg').textContent = r.ok ? 'Reserva reactivada ✅' : ('No se pudo reactivar: ' + (d.error || r.status));
+                loadAll();
+            } catch (e) { $('global-msg').textContent = 'Error: ' + e.message; }
         }));
         document.querySelectorAll('[data-add-ext]').forEach((b) => b.addEventListener('click', async () => {
             const pid = b.dataset.addExt;

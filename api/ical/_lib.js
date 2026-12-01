@@ -251,6 +251,8 @@ const norm = (s) => String(s).slice(0, 10);
 async function availability(pid) {
     const ranges = [];
     for (const r of await loadReservations(pid)) {
+        // Las canceladas NO ocupan: las fechas vuelven a estar a la venta.
+        if (r.cancelledAt) continue;
         ranges.push({ checkIn: norm(r.checkIn), checkOut: norm(r.checkOut) });
     }
     for (const ext of await loadExternal(pid)) {
@@ -476,6 +478,51 @@ async function updateReservation(propertyId, uid, cambios, opts) {
     return { ok: true, reservation: item };
 }
 
+// Cancela una reserva SIN borrarla: la marca como cancelada, guarda cuánto se
+// devolvió y la saca de la disponibilidad (el .ics y el widget dejan de verla).
+// Así se conserva el historial (nombre, importe, nº de orden) por si hay que
+// demostrar el reembolso más adelante, cosa que "Borrar" no permite.
+async function cancelReservation(propertyId, uid, datos) {
+    if (!propId(propertyId) || !uid) return { error: 'invalid' };
+    const list = await loadReservations(propertyId);
+    const item = list.find((r) => r.uid === uid);
+    if (!item) return { error: 'not_found' };
+    if (item.cancelledAt) return { error: 'already_cancelled' };
+
+    const devolucion = Number(datos && datos.refundAmount);
+    const ahora = new Date().toISOString();
+    item.cancelledAt = ahora;
+    item.refundAmount = Number.isFinite(devolucion) && devolucion >= 0 ? Math.round(devolucion * 100) / 100 : 0;
+    item.refundCurrency = String((datos && datos.refundCurrency) || item.currency || 'USD').slice(0, 8);
+    item.cancelReason = String((datos && datos.reason) || '').slice(0, 200);
+    item.cancelledBy = String((datos && datos.by) || 'panel').slice(0, 40);
+    item.updatedAt = ahora;
+    item.history = (item.history || []).concat([{
+        at: ahora,
+        accion: 'cancelada',
+        devuelto: item.refundAmount,
+        moneda: item.refundCurrency
+    }]).slice(-20);
+
+    await saveReservations(propertyId, list);
+    return { ok: true, reservation: item };
+}
+
+// Reactiva una reserva cancelada (por si se canceló por error).
+async function restoreReservation(propertyId, uid) {
+    if (!propId(propertyId) || !uid) return { error: 'invalid' };
+    const list = await loadReservations(propertyId);
+    const item = list.find((r) => r.uid === uid);
+    if (!item) return { error: 'not_found' };
+    if (!item.cancelledAt) return { error: 'not_cancelled' };
+    item.restoredFrom = item.cancelledAt;
+    delete item.cancelledAt;
+    item.updatedAt = new Date().toISOString();
+    item.history = (item.history || []).concat([{ at: item.updatedAt, accion: 'reactivada' }]).slice(-20);
+    await saveReservations(propertyId, list);
+    return { ok: true, reservation: item };
+}
+
 // Mueve una reserva de un loft a otro: la copia, la guarda en el destino y
 // la elimina del origen. Comprueba que las fechas estén libres en el destino
 // para no provocar una doble reserva.
@@ -571,6 +618,8 @@ module.exports = {
     recordReservation,
     updateReservation,
     moveReservation,
+    cancelReservation,
+    restoreReservation,
     markNotify,
     readBody,
     adminPinOk,
