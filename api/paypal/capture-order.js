@@ -81,7 +81,7 @@ async function notifyReservation({ propertyId, checkIn, checkOut, adults, childA
     const notaNoche = (discount && descuentoTipo === 'cupon') ? ' (tras el descuento)' : '';
 
     const filas = [
-        ['Loft', propName],
+        ['Loft', propName + ' (' + propertyId + ')'],
         ['Entrada', checkIn],
         ['Salida', checkOut],
         ['Noches', String(nights)],

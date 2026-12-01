@@ -165,6 +165,8 @@ module.exports = async function handler(req, res) {
                 if (env && env.id) notify.guestId = env.id;
                 notify.guestReenviado = new Date().toISOString();
                 await markNotify(pid, uid, notify);
+                // Al reenviar, el correo vuelve a coincidir con la reserva
+                if (env && env.ok) await updateReservation(pid, uid, { emailDesactualizado: false });
                 return res.status(200).json({ ok: Boolean(env && env.ok), resultado: notify.guest, id: (env && env.id) || null });
             } catch (e) {
                 return res.status(502).json({ error: String((e && e.message) || e).slice(0, 160) });

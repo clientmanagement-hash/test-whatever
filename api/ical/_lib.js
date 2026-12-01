@@ -460,6 +460,16 @@ async function updateReservation(propertyId, uid, cambios, opts) {
     // Al corregir a mano, el desglose deja de ser estimado
     if (cambios.estimated !== undefined) item.estimated = Boolean(cambios.estimated);
     else item.estimated = false;
+    // Si el cambio afecta a lo que dice el correo de confirmación, la reserva
+    // queda marcada: en el panel aparece "⚠️ reenviar" hasta que se reenvíe.
+    // (Antes se editaba la reserva y el huésped se quedaba con datos viejos.)
+    const AFECTA_AL_CORREO = ['checkIn', 'checkOut', 'adults', 'childAges', 'breakfast', 'amount', 'name', 'email'];
+    if (AFECTA_AL_CORREO.some((k) => cambios[k] !== undefined)) {
+        item.emailDesactualizado = true;
+        item.history = (item.history || []).concat([{ at: new Date().toISOString(), accion: 'editada' }]).slice(-20);
+    }
+    // Reenviar el correo limpia el aviso (va después, para que tenga la última palabra)
+    if (cambios.emailDesactualizado !== undefined) item.emailDesactualizado = cambios.emailDesactualizado === true;
     item.updatedAt = new Date().toISOString();
 
     await saveReservations(propertyId, list);
@@ -496,12 +506,15 @@ async function moveReservation(uid, desdePid, haciaPid, opts) {
         if (conflicto) return { error: 'dates_unavailable', conflicto: conflicto };
     }
 
-    // Se copia la reserva completa con un uid nuevo y se registra el cambio
+    // Se copia la reserva completa con un uid nuevo y se registra el cambio.
+    // El correo del huésped decía el loft ANTIGUO: se marca para reenviar.
     const destino = await loadReservations(haciaPid);
     const nueva = Object.assign({}, item, {
         uid: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
         movedFrom: desdePid,
-        movedAt: new Date().toISOString()
+        movedAt: new Date().toISOString(),
+        emailDesactualizado: true,
+        history: (item.history || []).concat([{ at: new Date().toISOString(), accion: 'movida', desde: desdePid, hacia: haciaPid }]).slice(-20)
     });
     destino.push(nueva);
     await saveReservations(haciaPid, destino);
