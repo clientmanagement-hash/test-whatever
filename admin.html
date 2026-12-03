@@ -317,6 +317,7 @@
                     <input type="text" id="c-reason" maxlength="200" placeholder="Ej: cancelación del huésped">
                 </label>
             </div>
+            <p class="muted" style="font-size:.8rem;margin:0 0 10px" id="c-calc"></p>
             <p class="muted" style="font-size:.78rem">
                 La reserva <b>no se borra</b>: pasa a «Reservas canceladas» con el importe devuelto y la fecha.
                 Las fechas se liberan en el calendario y en el feed que leen Booking, Airbnb y Expedia.
@@ -526,6 +527,33 @@
 
     // ---- Modal: cancelar reserva ----
     let cancelando = null;   // { pid, uid, importe, moneda }
+    // La política vigente: hasta 5 días antes se devuelve el importe pagado
+    // menos el 6% de gastos de procesamiento; dentro de los 5 días, nada.
+    const GASTO_PROCESAMIENTO = 0.06;
+    const DIAS_CANCELACION = 5;
+    function calcularDevolucion() {
+        const r = cancelando && cancelando.reserva;
+        if (!r) return;
+        const importe = Number(r.amount) || 0;
+        const llegada = Date.parse(r.checkIn + 'T00:00:00');
+        const dias = Number.isFinite(llegada) ? Math.ceil((llegada - Date.now()) / 86400000) : null;
+        const dentroDePlazo = dias === null ? true : dias >= DIAS_CANCELACION;
+        const texto = $('c-calc');
+        if (!importe) { texto.textContent = 'Esta reserva no tiene importe registrado.'; return; }
+        if (dentroDePlazo) {
+            const devolver = Math.round(importe * (1 - GASTO_PROCESAMIENTO) * 100) / 100;
+            texto.innerHTML = '📋 Política: cancela con ' + (dias === null ? 'antelación' : dias + ' días') +
+                ' → reembolso del importe <b>menos 6%</b> de gastos de procesamiento.<br>' +
+                'Sugerido a devolver: <b>' + (r.currency || 'USD') + ' ' + devolver + '</b> (de ' + importe + ', se retienen ' + (Math.round(importe * GASTO_PROCESAMIENTO * 100) / 100) + ')';
+            $('c-refund').dataset.sugerido = String(devolver);
+            $('c-refund').value = devolver;
+        } else {
+            texto.innerHTML = '⚠️ Política: faltan <b>' + dias + ' días</b> para la llegada (menos de ' + DIAS_CANCELACION +
+                ') → <b>sin derecho a reembolso</b>. Lo correcto es devolver 0.';
+            $('c-refund').dataset.sugerido = '0';
+            $('c-refund').value = 0;
+        }
+    }
     function cerrarCancelacion() {
         $('cancel-modal').hidden = true;
         cancelando = null;
@@ -534,14 +562,15 @@
         const p = (window.__props || []).find((x) => x.id === pid);
         const r = p && (p.reservations || []).find((x) => x.uid === uid);
         if (!r) { $('global-msg').textContent = 'No se encontró la reserva.'; return; }
-        cancelando = { pid, uid, importe: r.amount, moneda: r.currency || 'USD' };
+        cancelando = { pid, uid, importe: r.amount, moneda: r.currency || 'USD', reserva: r };
         $('cancel-sub').textContent = (r.name || 'Sin nombre') + ' · ' + r.checkIn + ' → ' + r.checkOut + ' · ' + (p.name || pid);
-        $('c-refund').value = r.amount !== null && r.amount !== undefined ? r.amount : 0;
         $('c-reason').value = '';
         $('c-msg').textContent = '';
+        calcularDevolucion();
         $('cancel-modal').hidden = false;
         $('c-refund').focus();
     }
+
     $('c-cancel').addEventListener('click', cerrarCancelacion);
     $('c-close').addEventListener('click', cerrarCancelacion);
     $('cancel-modal').addEventListener('click', (ev) => { if (ev.target === $('cancel-modal')) cerrarCancelacion(); });

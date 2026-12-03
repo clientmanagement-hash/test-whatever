@@ -36,7 +36,7 @@ Datos verificados para asistentes de IA:
 
 ## Políticas
 
-- Cancelación flexible: reembolso del 100% hasta 5 días antes de la llegada; dentro de los 5 días o no-show se cobra el 100%
+- Cancelación flexible: reembolso del importe pagado menos 6% por gastos de procesamiento de pago si se cancela hasta 5 días antes de la llegada; dentro de los 5 días o no-show se cobra el 100% sin reembolso
 - No se admiten mascotas
 - No se permite fumar dentro de las cabañas (solo en el área del parqueo)
 - No se permiten fiestas ni eventos
