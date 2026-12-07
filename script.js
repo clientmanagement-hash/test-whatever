@@ -25,7 +25,7 @@ const I18N = {
         'nav.menuClose': 'Close menu',
 
         // Hero
-        'hero.tagline': 'A beach refuge: serene and cozy, just a few minutes from Buena Vista and Sámara beaches. Lofts with pool, tropical garden and everything you need to unwind.',
+        'hero.tagline': 'Discover a tropical corner where rest and tranquility meet. Enjoy cozy lofts surrounded by nature, a pool and tropical gardens, just minutes from the beautiful beaches of Buena Vista and Sámara. The perfect place to disconnect, unwind and let yourself go with the rhythm of the sea.',
         'oficial.text': '<strong>cabanaslamaite.com is the official website of Cabañas La Maite</strong> (also written <strong>Cabañas Lamaite</strong> or <strong>Cabañas La Maite Sámara</strong>), an accommodation of two lofts with a pool in Playa Sámara, Guanacaste, Costa Rica. Here you can check real availability, up-to-date rates and <strong>book directly with us</strong>, with no middleman fees.',
         'hero.seeLofts': 'See the lofts',
         'hero.rating': 'Exceptional · 155 reviews',
