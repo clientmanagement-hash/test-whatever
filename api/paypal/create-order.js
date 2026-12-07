@@ -87,9 +87,9 @@ module.exports = async function handler(req, res) {
         }
     }
 
-    let booking = computeBooking(body.checkIn, body.checkOut, body.guests, body.breakfast === true, { childAges, promoRate, promoFlat, promoDiscount });
+    let booking = computeBooking(body.checkIn, body.checkOut, body.guests, body.breakfast === true, { propertyId, childAges, promoRate, promoFlat, promoDiscount });
     if (booking.error === 'min_nights' && (await isOrphanStay(propertyId, body.checkIn, body.checkOut))) {
-        booking = computeBooking(body.checkIn, body.checkOut, body.guests, body.breakfast === true, { allowOneNight: true, childAges, promoRate, promoFlat, promoDiscount });
+        booking = computeBooking(body.checkIn, body.checkOut, body.guests, body.breakfast === true, { allowOneNight: true, propertyId, childAges, promoRate, promoFlat, promoDiscount });
     }
     if (booking.error) return res.status(400).json({ error: booking.error });
 

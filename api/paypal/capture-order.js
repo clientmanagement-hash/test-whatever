@@ -286,7 +286,7 @@ function ajustarPersonas(body, amountPaid, edadesOriginales, promo) {
 
     const probar = (adults, ages) => {
         const r = computeBooking(body.checkIn, body.checkOut, adults, body.breakfast === true, {
-            childAges: ages, promoRate, promoFlat: esFlat, promoDiscount
+            childAges: ages, promoRate, promoFlat: esFlat, promoDiscount, propertyId: body.propertyId
         });
         return (!r.error && Math.abs(r.total - amountPaid) <= 0.01) ? r : null;
     };
@@ -372,6 +372,7 @@ module.exports = async function handler(req, res) {    if (req.method !== 'POST'
             let desgloseEstimado = false;
 
             const esperado = computeBooking(body.checkIn, body.checkOut, adultosReserva || PRICING.baseGuests, body.breakfast === true, {
+                propertyId: body.propertyId,
                 childAges: edadesHuesped,
                 promoRate: promoSegunCodigo && promoSegunCodigo.rate && promoSegunCodigo.flat ? promoSegunCodigo.rate : null,
                 promoFlat: Boolean(promoSegunCodigo && promoSegunCodigo.flat),

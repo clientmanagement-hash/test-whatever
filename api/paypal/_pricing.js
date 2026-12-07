@@ -33,6 +33,18 @@ const PRICING = {
         { from: '2027-01-05', to: '2027-01-10', rate: 140 },   // Post año nuevo
         { from: '2027-03-21', to: '2027-03-28', rate: 135 }    // Semana Santa 2027
     ],
+    // Tarifas propias de UN loft. Tienen la PRIORIDAD MÁS ALTA: mandan sobre las
+    // temporadas y sobre los eventos globales de arriba. Se usan para precios
+    // puntuales de un solo loft.
+    propertyEvents: {
+        loft1: [
+            { from: '2026-12-13', to: '2026-12-14', rate: 111 }   // 13-14 dic · Loft 1 · $111
+        ],
+        loft2: [
+            { from: '2026-12-20', to: '2026-12-21', rate: 121 },  // 20-21 dic · Loft 2 · $121
+            { from: '2026-12-26', to: '2026-12-27', rate: 149 }   // 26-27 dic · Loft 2 · $149
+        ]
+    },
     depositPct: 100,      // 100 = pago total al reservar
     currency: 'USD',
     // Desayuno incluido: $11 por persona por noche
@@ -49,13 +61,23 @@ function extraGuestsFee(guests) {
 
 const toInt = (s) => parseInt(String(s).replace(/-/g, ''), 10);
 
-function rateForDate(date) {
-    // 1) Eventos puntuales (fecha completa YYYY-MM-DD)
+// Tarifa de una noche para un loft concreto. Prioridad:
+// 1) propertyEvents del loft (precio puntual de ese loft)
+// 2) events globales (temporadas altas, Navidad, Semana Santa…)
+// 3) seasons recurrentes
+// `propertyId` es opcional: sin él se comporta como antes (global).
+function rateForDate(date, propertyId) {
     const full = date.getUTCFullYear() * 10000 + (date.getUTCMonth() + 1) * 100 + date.getUTCDate();
+    // 1) Precio puntual del propio loft
+    const propios = (propertyId && PRICING.propertyEvents && PRICING.propertyEvents[propertyId]) || [];
+    for (const ev of propios) {
+        if (full >= toInt(ev.from) && full <= toInt(ev.to)) return ev.rate;
+    }
+    // 2) Eventos puntuales (fecha completa YYYY-MM-DD)
     for (const ev of PRICING.events) {
         if (full >= toInt(ev.from) && full <= toInt(ev.to)) return ev.rate;
     }
-    // 2) Temporadas recurrentes (MM-DD)
+    // 3) Temporadas recurrentes (MM-DD)
     const v = (date.getUTCMonth() + 1) * 100 + date.getUTCDate();
     for (const s of PRICING.seasons) {
         const f = toInt(s.from);
@@ -124,7 +146,8 @@ function computeBooking(checkIn, checkOut, guests, breakfast, opts) {
     let total = 0;
     for (let i = 0; i < nights; i++) {
         const d = new Date(inMs + i * 86400000);
-        const base = promoRate !== null ? promoRate : rateForDate(d);
+        // La tarifa de temporada depende del loft (propertyEvents manda sobre todo)
+        const base = promoRate !== null ? promoRate : rateForDate(d, opts && opts.propertyId);
         let rate = base + extraAplicable;
         // El desayuno se cobra solo a quienes pagan (adultos + niños de 3+)
         if (withBreakfast) rate += PRICING.breakfast.perPersonPerNight * totalPayingGuests;

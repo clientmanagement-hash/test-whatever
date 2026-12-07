@@ -1090,13 +1090,22 @@ const BOOKING = {
         // Ofertas puntuales de temporada baja 2026 (prioridad sobre las temporadas)
         { from: '2026-11-25', to: '2026-11-27', rate: 99 },    // 25-27 nov: $99/noche
         { from: '2026-12-01', to: '2026-12-14', rate: 110 },   // 1-14 dic: $110/noche
-        // Fin de año 2026-2027 (prioridad sobre las temporadas)
         { from: '2026-12-24', to: '2026-12-28', rate: 170 },   // Navidad
         { from: '2026-12-29', to: '2027-01-01', rate: 210 },   // Fin de año
         { from: '2027-01-02', to: '2027-01-04', rate: 170 },   // Año nuevo
         { from: '2027-01-05', to: '2027-01-10', rate: 140 },   // Post año nuevo
         { from: '2027-03-21', to: '2027-03-28', rate: 135 }    // Semana Santa 2027: $135/noche
     ],
+    // Tarifas propias de UN loft — mandan sobre todo lo anterior
+    propertyEvents: {
+        loft1: [
+            { from: '2026-12-13', to: '2026-12-14', rate: 111 }   // 13-14 dic · Loft 1 · $111
+        ],
+        loft2: [
+            { from: '2026-12-20', to: '2026-12-21', rate: 121 },  // 20-21 dic · Loft 2 · $121
+            { from: '2026-12-26', to: '2026-12-27', rate: 149 }   // 26-27 dic · Loft 2 · $149
+        ]
+    },
     depositPct: 100                      // % a pagar al reservar (100 = pago total)
 };
 
@@ -1107,15 +1116,22 @@ function extraGuestsFee(guests) {
     return Math.min(extra, 2) * BOOKING.extraGuestFee + Math.max(0, extra - 2) * (BOOKING.extraGuestFee5 || 5);
 }
 
-function rateForDate(date) {
-    // 1) Eventos puntuales (fecha completa YYYY-MM-DD), ej. Semana Santa
+function rateForDate(date, propertyId) {
+    // 1) Precio puntual del propio loft (manda sobre todo)
     const full = date.getUTCFullYear() * 10000 + (date.getUTCMonth() + 1) * 100 + date.getUTCDate();
+    const propios = (propertyId && BOOKING.propertyEvents && BOOKING.propertyEvents[propertyId]) || [];
+    for (const ev of propios) {
+        const f = parseInt(ev.from.replace(/-/g, ''), 10);
+        const t = parseInt(ev.to.replace(/-/g, ''), 10);
+        if (full >= f && full <= t) return ev.rate;
+    }
+    // 2) Eventos puntuales (fecha completa YYYY-MM-DD), ej. Semana Santa
     for (const ev of (BOOKING.events || [])) {
         const f = parseInt(ev.from.replace(/-/g, ''), 10);
         const t = parseInt(ev.to.replace(/-/g, ''), 10);
         if (full >= f && full <= t) return ev.rate;
     }
-    // 2) Temporadas recurrentes (MM-DD)
+    // 3) Temporadas recurrentes (MM-DD)
     const v = (date.getUTCMonth() + 1) * 100 + date.getUTCDate();
     for (const s of BOOKING.seasons) {
         const f = parseInt(s.from.slice(0, 2), 10) * 100 + parseInt(s.from.slice(3), 10);
@@ -1351,7 +1367,7 @@ if (directLoft && directGuests && directIn && directOut) {
             const d = new Date(directIn.value);
             const end = new Date(directOut.value);
             while (d < end) {
-                const r = (baseRate !== null ? baseRate : rateForDate(d)) + extraAplicable + breakfastPerNight;
+                const r = (baseRate !== null ? baseRate : rateForDate(d, directLoft.value)) + extraAplicable + breakfastPerNight;
                 total += r;
                 if (!ratesSeen.includes(r)) ratesSeen.push(r);
                 n += 1;
